@@ -1,18 +1,32 @@
 name: Continuous Delivery
 
+# Executa o CD após a conclusão do workflow de Integração comtínua
 on:
-  push:
+  workflow_run:
+    workflows:
+      - "Continuous Integration"
     branches:
       - main
+    types:
+      - completed
+
+# Concede apenas permissão de leitura ao conteúdo do repositório
+permissions:
+    contents: read
 
 jobs:
   deliver:
+    # Continua a entrega somente se a CI da main, acionada por push, terminar com sucesso
+    if : ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}
     runs-on: ubuntu-latest
 
     steps:
       # Baixa o código do repositório para o runner
       - name: checkout do repositório
         uses: actions/checkout@v4
+        with:
+          # Baixa exatamente do commit que foi validadado pela CI
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       # Constrói a imagem Docker da aplicação
       - name: build da imagem Docker
