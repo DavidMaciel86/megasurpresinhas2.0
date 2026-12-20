@@ -4,6 +4,13 @@ on:
     branches:
       - main
 
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "README.md"
+      - "docs/**"
+
 permissions:
     contents: read
 
