@@ -125,9 +125,11 @@ O arquivo [.env.example](.env.example) serve como referência. **Copiar esse arq
 | `APP_HOST`             | `127.0.0.1`                                     | Endereço do servidor iniciado por `run.py`                 |
 | `APP_PORT`             | `5000`                                          | Porta do servidor iniciado por `run.py`                    |
 | `APP_LOG_LEVEL`        | `INFO`                                          | Nível de registro da aplicação                             |
-| `LOTTERY_API_BASE_URL` | `https://api.guidi.dev.br/loteria`              | Endereço-base do provedor de resultados                    |
-| `API_CONNECT_TIMEOUT`  | `3.05`                                          | Tempo limite de conexão, em segundos                       |
-| `API_READ_TIMEOUT`     | `10`                                            | Tempo limite de leitura, em segundos                       |
+| `LOTTERY_API_BASE_URL` | `https://servicebus2.caixa.gov.br/portaldeloterias/api`              | Endereço-base do provedor de resultados                    |
+| `API_CONNECT_TIMEOUT`  | `2`                                          | Tempo limite de conexão, em segundos                       |
+| `API_READ_TIMEOUT`     | `4`                                            | Tempo limite de leitura, em segundos                       |
+| `CACHE_TTL_SECONDS` | `3600` | Segundos até consultar de novo (0 desativa o reaproveitamento imediato) |
+| `LOTTERY_DISCORD_WEBHOOK` | vazio | Webhook opcional de contingência, exclusivo do servidor |
 | `CACHE_DIR`            | Diretório de cache do usuário, via platformdirs | Caminho do cache técnico em JSON                           |
 | `PORT`                 | `8000` no Docker                                | Porta utilizada pelo Gunicorn no comando do contêiner      |
 
@@ -151,10 +153,16 @@ O domínio permanece independente de Flask, HTTP e persistência. A camada de ap
 
 ### Origem dos dados e geração
 
-1. A aplicação tenta consultar os concursos recentes da modalidade na API externa.
-2. Quando a consulta funciona, utiliza os dados e tenta atualizar o cache técnico.
-3. Se a API estiver indisponível, tenta recuperar os dados do cache.
-4. Sem dados da API e sem cache utilizável, gera jogos com distribuição uniforme.
+1. O cache de cada modalidade evita consultas durante o TTL. Um arquivo inválido ou no formato antigo é ignorado.
+2. Após o TTL, a aplicação pede o último sorteio à Caixa. Se ele confirma ou avança o histórico em um concurso, uma chamada basta. O endereço padrão antigo da Guidi é migrado automaticamente. Outra URL personalizada deve seguir o formato da Caixa.
+3. Se faltar histórico ou a consulta falhar, a aplicação busca o [histórico comunitário no GitHub](https://github.com/edxgar48/rust_spider_dados) em uma chamada. Confere modalidade, datas, sequência, quantidade e faixa das dezenas. O resultado da Caixa pode completar o último concurso. O histórico alternativo pode estar atrasado. A tela mostra origem, data e concurso.
+4. Sem atualização, usa o cache anterior ou a amostra inicial incluída no pacote. O último sorteio precisa ter no máximo 21 dias para a Mega-Sena (pausa de fim de ano) ou 7 para a Lotofácil. Se nenhuma base servir, a distribuição é uniforme. Após falha, há uma pausa de 60 segundos por modalidade e processo antes da nova consulta.
+
+A amostra inicial em `infrastructure/seed.json` cobre Mega-Sena 3090–3099 e Lotofácil 3857–3859. Dados conferidos em [rust_spider_dados](https://github.com/edxgar48/rust_spider_dados) e [mega-sena-statistics](https://github.com/victor-reghini/mega-sena-statistics), com [Lotofácil 3859 publicada pelo UOL](https://noticias.uol.com.br/ultimas-noticias/redacao/2026/12/19/lotofacil-concurso-3859-sorteio-19-de-dezembro.htm). A amostra é estática e expira. Para preservar o cache atualizado entre implantações, `CACHE_DIR` precisa apontar para armazenamento persistente. Se o histórico estiver vários concursos atrasado, a recomposição depende do GitHub.
+
+**Verificação no Render** — Gere um jogo em cada modalidade e confira a fonte e o concurso. Repita dentro do TTL e confira o modo `cache`. A mensagem “Sem atualização” indica uso de reserva. Nos logs, procure `modalidade=` e `http=`. O endpoint de atividade não testa as fontes.
+
+**Alertas opcionais** — Configure `LOTTERY_DISCORD_WEBHOOK` nos segredos do serviço Render. O segredo do GitHub Actions não é transferido automaticamente. A aplicação limita os avisos a um por hora, por processo, modalidade e tipo de contingência. Nunca inclua o endereço real no Git.
 
 Quando há histórico disponível, cada dezena recebe peso igual à sua frequência nos resultados consultados **mais 1**. A seleção ocorre sem reposição dentro de cada jogo. Essa regra influencia os palpites gerados, mas não representa previsão do próximo sorteio.
 
@@ -273,16 +281,12 @@ O MegaSurpresinhas 2.0 já possui uma base funcional com arquitetura modular, PW
 ### 1. Confiabilidade e testes
 
 - Ampliar a cobertura dos testes automatizados já existentes, especialmente na camada de aplicação e nos cenários de integração.
-- Adicionar testes de integração para o cliente da API de loterias, cache e mecanismo de `fallback`.
 - Expandir a cobertura de regras de validação, limites de apostas e cenários de indisponibilidade externa.
 - Adicionar checagem de tipos e auditoria periódica de dependências.
 
 ### 2. Integração com dados externos
 
-- Investigar e tornar mais robusta a comunicação com a API externa no ambiente de produção.
-- Melhorar logs de falhas, timeouts e uso do cache para facilitar diagnóstico.
 - Avaliar uma estratégia de cache mais adequada ao ambiente de nuvem, considerando que instâncias podem ser reiniciadas e o armazenamento local pode não ser permanente.
-- Permitir a troca de provedor da API com baixo acoplamento, preservando os contratos existentes da camada de aplicação.
 
 ### 3. Observabilidade e operação
 
