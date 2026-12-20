@@ -4,6 +4,7 @@ on:
        workflows:
            - "Continuous Integration"
            - "CodeQL"
+           - "Continuous Delivery"
 
        types:
            - completed
@@ -13,7 +14,8 @@ permissions: {}
 
 jobs:
     message:
-        name: Notificar no Discord
+        name: Notificar no Discord (CI e CodeQL)
+        if: ${{ github.event.workflow_run.path != '.github/workflows/cd.yml' }}
         runs-on: ubuntu-latest
         
         steps:
@@ -55,3 +57,62 @@ jobs:
             with:
                 webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
                 content: ":-( CodeQL apresentou falha!"
+
+    # CD — mantém a notificação separada e concede apenas a leitura necessária.
+    cd-message:
+        name: Notificar no Discord (CD)
+        if: ${{ github.event.workflow_run.path == '.github/workflows/cd.yml' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            actions: read
+
+        steps:
+          # Uma execução ignorada pode aparecer como bem-sucedida.
+          # Confirma o job deploy na tentativa específica (inclusive reexecuções parciais).
+          - name: Verificar jobs do CD
+            id: verify-cd
+            if: ${{ github.event.workflow_run.conclusion == 'success' }}
+            env:
+                GH_TOKEN: ${{ github.token }}
+                REPOSITORY: ${{ github.repository }}
+                RUN_ID: ${{ github.event.workflow_run.id }}
+                RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+            shell: bash
+            run: |
+                set -euo pipefail
+                jobs="$(gh api --paginate \
+                  "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs" \
+                  --jq '.jobs[] | {name, conclusion}' | jq -s '.')"
+
+                published="$(jq -r '
+                  any(.[]; .name == "deploy" and .conclusion == "success")
+                ' <<< "$jobs")"
+                echo "published=$published" >> "$GITHUB_OUTPUT"
+
+          - name: Aviso CD bem-sucedido
+            if: ${{ steps.verify-cd.outputs.published == 'true' }}
+            uses: tsickert/discord-webhook@v7.0.0
+            with:
+                webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+                content: |
+                    🚀 CD concluído com sucesso! Imagem Docker publicada no Docker Hub (tag latest).
+                    ${{ github.event.workflow_run.html_url }}
+
+          - name: Aviso CD malsucedido
+            if: ${{ github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' }}
+            uses: tsickert/discord-webhook@v7.0.0
+            with:
+                webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+                content: |
+                    ❌ A entrega contínua apresentou falha ou excedeu o tempo limite.
+                    ${{ github.event.workflow_run.html_url }}
+
+          - name: Aviso CD cancelado
+            if: ${{ github.event.workflow_run.conclusion == 'cancelled' }}
+            uses: tsickert/discord-webhook@v7.0.0
+            with:
+                webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+                content: |
+                    ⚠️ A entrega contínua foi cancelada.
+                    ${{ github.event.workflow_run.html_url }}

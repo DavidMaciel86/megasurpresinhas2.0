@@ -224,13 +224,13 @@ Além dos testes automatizados, algumas validações continuam úteis para confe
 
 ### Integração contínua
 
-O workflow [ci.yml](.github/workflows/ci.yml) é executado em Pull Requests direcionadas à branch `main`, usando Python 3.11. O job de CI instala as dependências de desenvolvimento, executa o **Ruff** e roda a suíte de testes com **Pytest** antes da integração.
+O workflow [ci.yml](.github/workflows/ci.yml) é executado em Pull Requests direcionadas à branch `main` e em pushes na `main` (exceto alterações exclusivamente em `README.md` ou `docs/**`), usando Python 3.11. O job de CI instala as dependências de desenvolvimento, executa o **Ruff** e roda a suíte de testes com **Pytest** antes da integração.
 
 A análise de segurança com **CodeQL** é descrita no projeto como configurada pelo *Default Setup* do GitHub, fora dos arquivos de workflow versionados.
 
 ### Entrega de imagem Docker
 
-O workflow [cd.yml](.github/workflows/cd.yml) é acionado por pushes na `main` e possui dois jobs:
+O workflow [cd.yml](.github/workflows/cd.yml) é acionado após a conclusão da CI na `main`. A entrega só é executada quando a CI foi acionada por push e terminou com sucesso. Possui dois jobs:
 
 | Job       | Etapas                                                                                                                          |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -250,7 +250,9 @@ Uma evolução futura possível é tornar essa etapa de implantação mais decla
 
 ### Alertas no Discord
 
-O workflow [discord-alert.yml](.github/workflows/discord-alert.yml) acompanha a conclusão dos workflows `Continuous Integration` e `CodeQL`, com etapas de notificação de sucesso ou falha no Discord.
+O workflow [discord-alert.yml](.github/workflows/discord-alert.yml) centraliza as notificações dos workflows `Continuous Integration`, `CodeQL` e `Continuous Delivery`.
+
+Para o CD, envia alertas de sucesso, falha e cancelamento, com o link da execução. A confirmação de sucesso consulta o job `deploy` da tentativa correspondente pela API do GitHub Actions, evitando notificações falsas quando a entrega é ignorada. Esse alerta confirma a publicação da imagem no Docker Hub, e não a implantação no Render.
 
 ### Secrets utilizados pelos workflows
 
