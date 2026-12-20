@@ -1,12 +1,15 @@
 from typing import Protocol
 
-from megasurpresinhas2_0.domain.models import LotteryRules
+from ..domain.models import LotteryRules
+from .history import History
 
 
 class ResultProvider(Protocol):
-    def recent_numbers(self, rules: LotteryRules) -> tuple[list[int], int]: ...
+    def recent_numbers(
+        self, rules: LotteryRules, cached: History | None
+    ) -> History: ...
 
 
 class CacheRepository(Protocol):
-    def load(self, lottery_code: str) -> list[int] | None: ...
-    def save(self, lottery_code: str, contest: int, numbers: list[int]) -> None: ...
+    def load(self, rules: LotteryRules) -> tuple[History | None, bool]: ...
+    def save(self, rules: LotteryRules, history: History) -> None: ...

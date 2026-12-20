@@ -5,7 +5,8 @@ from flask import Flask
 from .application.generation_service import GenerationService
 from .config import Config
 from .domain.generator import WeightedGameGenerator
-from .infrastructure.api_client import GuidiLotteryApiClient
+from .infrastructure.alerts import DiscordAlerts
+from .infrastructure.api_client import LotteryApiClient
 from .infrastructure.cache_repository import JsonCacheRepository
 from .web.routes import web
 
@@ -15,9 +16,9 @@ def create_app(config_object=Config) -> Flask:
     app.config.from_object(config_object)
     logging.basicConfig(level=app.config["LOG_LEVEL"], format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
-    provider = GuidiLotteryApiClient(app.config["API_BASE_URL"], app.config["API_TIMEOUT"])
-    cache = JsonCacheRepository(app.config["CACHE_DIR"])
-    app.extensions["generation_service"] = GenerationService(provider, cache, WeightedGameGenerator(), app.logger)
+    provider = LotteryApiClient(app.config["API_BASE_URL"], app.config["API_TIMEOUT"])
+    cache = JsonCacheRepository(app.config["CACHE_DIR"], app.config["CACHE_TTL"])
+    app.extensions["generation_service"] = GenerationService(provider, cache, WeightedGameGenerator(), app.logger, DiscordAlerts(app.config["DISCORD_WEBHOOK"]))
     app.register_blueprint(web)
 
     @app.after_request
